@@ -139,6 +139,9 @@ section{padding:16px 16px 0}
 
 .tape{position:fixed;left:0;right:0;bottom:0;z-index:40;background:var(--tape);color:var(--paper-2);
   padding:14px 16px calc(14px + env(safe-area-inset-bottom))}
+/* plegada: solo el total, para que la lista respire en pantallas pequeñas */
+.tape[data-min="1"] .tape-list{display:none}
+.tape[data-min="1"] .tape-foot{margin-top:0;border-top:0;padding-top:0}
 .tape::before{content:"";position:absolute;top:-8px;left:0;right:0;height:8px;
   background:radial-gradient(circle at 5px 0, transparent 5px, var(--tape) 5.5px);
   background-size:10px 8px;background-repeat:repeat-x}
@@ -201,7 +204,10 @@ footer button{margin-right:7px;background:transparent;border:1px solid var(--rul
 <div class="tape">
   <div class="tape-head">
     <span id="tapeMode"></span>
-    <button id="tapeScope"></button>
+    <span style="display:flex;gap:6px;flex:none">
+      <button id="tapeScope"></button>
+      <button id="tapeMin"></button>
+    </span>
   </div>
   <div class="tape-list" id="tape"></div>
   <div class="tape-foot"><span id="tapeFootLabel">Total</span><b class="mono" id="tapeTotal">—</b></div>
@@ -292,16 +298,42 @@ const T = [
 
 let state = null, view = "t2", filterCat = "all", onlyUnassigned = false, editMode = false, tapeGlobal = true;
 
+/* si la tira de abajo va plegada es una preferencia de la pantalla, no un dato:
+   va en su propia clave para que no viaje en la copia de seguridad */
+const KEY_UI = KEY + "-ui";
+let tapeMin = false;
+try{ tapeMin = localStorage.getItem(KEY_UI)==="min"; }catch(e){}
+
+function desdeCodigo(t){
+  return {
+    id:t.id, shop:t.shop, place:t.place, date:t.date, ref:t.ref, paidBy:null,
+    items: t.items.map((r,i)=>({id:t.id+"-i"+(i+1), name:r[0], qty:r[1], total:r[2], cat:r[3]}))
+  };
+}
 function fresh(){
   return {
     people: PEOPLE.map((n,i)=>({id:"p"+(i+1), name:n, color:COLORS[i%COLORS.length]})),
-    tickets: T.map(t => ({
-      id:t.id, shop:t.shop, place:t.place, date:t.date, ref:t.ref, paidBy:null,
-      items: t.items.map((r,i)=>({id:t.id+"-i"+(i+1), name:r[0], qty:r[1], total:r[2], cat:r[3]}))
-    })),
-    assign:{}, payments:[]
+    tickets: T.map(desdeCodigo),
+    assign:{}, payments:[], borrados:[]
   };
 }
+/* Lo guardado manda sobre el código, si no se perdería el reparto en cada visita.
+   Pero entonces un ticket nuevo añadido aquí arriba no llegaría nunca al móvil:
+   por eso los que no estén guardados (y no se hayan borrado a mano) se añaden. */
+let semillasNuevas = 0;
+function fusionaTicketsDelCodigo(){
+  semillasNuevas = 0;
+  T.forEach(t=>{
+    if(state.tickets.some(x=>x.id===t.id)) return;
+    if(state.borrados.includes(t.id)) return;
+    state.tickets.push(desdeCodigo(t)); semillasNuevas++;
+  });
+}
+/* todo lo que escribe el usuario (nombres, productos, sitios) pasa por aquí antes
+   de ir a un innerHTML: si no, un "<" en un nombre descuadra la página */
+const ESC = {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"};
+const esc = s => String(s==null?"":s).replace(/[&<>"']/g, c=>ESC[c]);
+
 const eur = c => (c/100).toFixed(2).replace(".",",") + " €";
 const eurS = c => (c<0?"−":"") + (Math.abs(c)/100).toFixed(2).replace(".",",") + " €";
 function initials(n){
@@ -364,8 +396,8 @@ function renderTabs(){
   state.tickets.forEach(t=>{
     const s=split([t]);
     const b=document.createElement("button"); b.className="tab"; b.dataset.on = view===t.id?"1":"0";
-    b.innerHTML=`<span class="shop">${t.shop}</span><span class="amt">${eur(ticketTotal(t))}</span>
-      <span class="when">${t.date.slice(0,5)} · ${t.date.slice(11)}</span>`;
+    b.innerHTML=`<span class="shop">${esc(t.shop)}</span><span class="amt">${eur(ticketTotal(t))}</span>
+      <span class="when">${esc(t.date.slice(0,5))} · ${esc(t.date.slice(11))}</span>`;
     if(s.pending) b.insertAdjacentHTML("beforeend",'<span class="flag"></span>');
     b.onclick=()=>{ view=t.id; filterCat="all"; render(); };
     el.appendChild(b);
@@ -423,7 +455,7 @@ function peopleBlock(){
   const el=document.createElement("div"); el.className="people";
   state.people.forEach(p=>{
     const d=document.createElement("div"); d.className="person";
-    d.innerHTML=`<span class="dot" data-p="${p.id}" style="background:${p.color}">${initials(p.name)}</span>`;
+    d.innerHTML=`<span class="dot" data-p="${esc(p.id)}" style="background:${esc(p.color)}">${esc(initials(p.name))}</span>`;
     const inp=document.createElement("input"); inp.value=p.name; inp.setAttribute("aria-label","Nombre");
     inp.oninput=e=>{ p.name=e.target.value; refreshLabels(); renderTape(); save(); };
     inp.onblur=()=>{ if(!p.name.trim()) p.name="Sin nombre"; render(); };
@@ -433,6 +465,8 @@ function peopleBlock(){
       state.people=state.people.filter(q=>q.id!==p.id);
       Object.keys(state.assign).forEach(k=>state.assign[k]=state.assign[k].filter(id=>id!==p.id));
       state.tickets.forEach(t=>{ if(t.paidBy===p.id) t.paidBy=null; });
+      // si se va alguien, sus deudas saldadas se van con él: si no, las cuentas dejan de cuadrar
+      state.payments=(state.payments||[]).filter(m=>m.from!==p.id && m.to!==p.id);
       save(); render();
     };
     d.appendChild(x); el.appendChild(d);
@@ -476,6 +510,7 @@ function ticketView(){
     if(!confirm(`Se borra "${t.shop}" y sus ${t.items.length} líneas. ¿Seguro?`)) return;
     t.items.forEach(i=>delete state.assign[i.id]);
     state.tickets=state.tickets.filter(x=>x.id!==t.id);
+    if(T.some(s=>s.id===t.id)) state.borrados.push(t.id);   // que no vuelva al recargar
     view = state.tickets.length ? state.tickets[0].id : "resumen";
     save(); render();
   };
@@ -530,7 +565,7 @@ function ticketView(){
     const row=document.createElement("div"); row.className="item"+(who.length?"":" unassigned");
     const unit = it.qty>1 ? `<span class="unit">${it.qty} × ${eur(Math.round(it.total/it.qty))}</span>` : "";
     const top=document.createElement("div"); top.className="item-top";
-    top.innerHTML=`<span class="qty">${it.qty}</span><span class="name">${it.name}${unit}</span>
+    top.innerHTML=`<span class="qty">${esc(it.qty)}</span><span class="name">${esc(it.name)}${unit}</span>
       <span class="price">${eur(it.total)}</span>`;
     row.appendChild(top);
     const as=document.createElement("div"); as.className="assign";
@@ -586,8 +621,8 @@ function resumenView(){
     const ajuste = net[b.p.id]-paid[b.p.id];
     const extra = ajuste ? ` · saldado ${eurS(ajuste)}` : "";
     const r=document.createElement("div"); r.className="sum-row";
-    r.innerHTML=`<span class="dot" data-p="${b.p.id}" style="background:${b.p.color}">${initials(b.p.name)}</span>
-      <span class="who"><b>${b.p.name}</b><span>gastó ${eur(per[b.p.id])} · puso ${eur(paid[b.p.id])}${extra}</span></span>
+    r.innerHTML=`<span class="dot" data-p="${esc(b.p.id)}" style="background:${esc(b.p.color)}">${esc(initials(b.p.name))}</span>
+      <span class="who"><b>${esc(b.p.name)}</b><span>gastó ${eur(per[b.p.id])} · puso ${eur(paid[b.p.id])}${extra}</span></span>
       <span class="bal" style="color:${b.v<0?'var(--warn)':(b.v>0?'var(--leaf)':'var(--ink-soft)')}">
         ${eurS(b.v)}<small>${b.v<0?'debe':(b.v>0?'le deben':'en paz')}</small></span>`;
     box.appendChild(r);
@@ -600,7 +635,7 @@ function resumenView(){
   const sinPagador = state.tickets.filter(t=>!t.paidBy);
   if(sinPagador.length){
     wrap.innerHTML=`<p class="empty">Falta decir quién pagó ${sinPagador.length===1?"un ticket":sinPagador.length+" tickets"}
-      (${sinPagador.map(t=>t.shop+" "+t.date.slice(0,5)).join(", ")}). Márcalo en cada pestaña y aquí sale quién paga a quién.</p>`;
+      (${esc(sinPagador.map(t=>t.shop+" "+t.date.slice(0,5)).join(", "))}). Márcalo en cada pestaña y aquí sale quién paga a quién.</p>`;
   }
   if(!moves.length && !sinPagador.length){
     wrap.innerHTML='<p class="empty">Nadie debe nada a nadie.</p>';
@@ -608,10 +643,10 @@ function resumenView(){
   // con un pagador sin marcar el reparto saldría torcido: mejor no enseñar cifras a medias
   (sinPagador.length ? [] : moves).forEach(m=>{
     const d=document.createElement("div"); d.className="pay";
-    d.innerHTML=`<span class="dot" data-p="${m.from.id}" style="background:${m.from.color}">${initials(m.from.name)}</span>
-      <b>${m.from.name}</b><span class="arrow">→</span>
-      <span class="dot" data-p="${m.to.id}" style="background:${m.to.color}">${initials(m.to.name)}</span>
-      <b>${m.to.name}</b><span class="amt">${eur(m.amt)}</span>`;
+    d.innerHTML=`<span class="dot" data-p="${esc(m.from.id)}" style="background:${esc(m.from.color)}">${esc(initials(m.from.name))}</span>
+      <b>${esc(m.from.name)}</b><span class="arrow">→</span>
+      <span class="dot" data-p="${esc(m.to.id)}" style="background:${esc(m.to.color)}">${esc(initials(m.to.name))}</span>
+      <b>${esc(m.to.name)}</b><span class="amt">${eur(m.amt)}</span>`;
     const ok=document.createElement("button"); ok.className="done"; ok.textContent="Ya pagado";
     ok.onclick=()=>{
       state.payments.push({id:"m"+Date.now(), from:m.from.id, to:m.to.id, amt:m.amt, when:hoy()});
@@ -635,7 +670,7 @@ function resumenView(){
     [...state.payments].reverse().forEach(m=>{
       const f=state.people.find(p=>p.id===m.from), tp=state.people.find(p=>p.id===m.to);
       const r=document.createElement("div"); r.className="sum-row";
-      r.innerHTML=`<span class="who"><b>${f?f.name:"?"} → ${tp?tp.name:"?"}</b><span>${m.when||""}</span></span>
+      r.innerHTML=`<span class="who"><b>${esc(f?f.name:"?")} → ${esc(tp?tp.name:"?")}</b><span>${esc(m.when||"")}</span></span>
         <span class="bal" style="color:var(--leaf)">${eur(m.amt)}</span>`;
       const u=document.createElement("button"); u.className="undo"; u.textContent="Deshacer";
       u.onclick=()=>{ state.payments=state.payments.filter(x=>x.id!==m.id); save(); render(); };
@@ -654,8 +689,8 @@ function resumenView(){
     const abrir=()=>{ view=t.id; filterCat="all"; render(); window.scrollTo(0,0); };
     r.onclick=abrir;
     r.onkeydown=e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); abrir(); } };
-    r.innerHTML=`<span class="who"><b>${t.shop} · ${t.place}</b>
-      <span>${t.date} · ${t.items.length} líneas · pagó ${p?p.name:"—"}</span></span>
+    r.innerHTML=`<span class="who"><b>${esc(t.shop)} · ${esc(t.place)}</b>
+      <span>${esc(t.date)} · ${t.items.length} líneas · pagó ${esc(p?p.name:"—")}</span></span>
       <span class="bal">${eur(ticketTotal(t))}</span>`;
     tl.appendChild(r);
   });
@@ -663,22 +698,40 @@ function resumenView(){
   return frag;
 }
 
+/* La tira de abajo es fija y crece con el nº de personas: con 7 medía 300px pero el
+   hueco reservado era de 160, así que tapaba el pie (y los botones no se podían pulsar).
+   Ahora el hueco se mide solo, y la tira se puede plegar. */
+function ajustaHueco(){
+  const t=document.querySelector(".tape"); if(!t) return;
+  document.body.style.paddingBottom = Math.ceil(t.getBoundingClientRect().height + 18) + "px";
+}
+
 function renderTape(){
   const scope = (tapeGlobal || view==="resumen") ? state.tickets : [ticket(view)];
   const {per,unassigned,total}=split(scope);
-  document.getElementById("tapeMode").textContent = (tapeGlobal||view==="resumen") ? "Reparto de los "+state.tickets.length+" gastos" : "Reparto de este gasto";
+  document.getElementById("tapeMode").textContent = (tapeGlobal||view==="resumen") ? "Reparto · "+state.tickets.length+" gastos" : "Reparto de este";
   const btn=document.getElementById("tapeScope");
-  btn.textContent = tapeGlobal ? "Ver solo este" : "Ver todo";
+  btn.textContent = tapeGlobal ? "Solo este" : "Todo";
   btn.dataset.on = tapeGlobal?"1":"0";
   btn.style.display = view==="resumen" ? "none" : "";
   btn.onclick=()=>{ tapeGlobal=!tapeGlobal; renderTape(); };
+  const tapeEl=document.querySelector(".tape");
+  tapeEl.dataset.min = tapeMin?"1":"0";
+  const bMin=document.getElementById("tapeMin");
+  bMin.textContent = tapeMin ? "Ver reparto" : "Plegar";
+  bMin.dataset.on = tapeMin?"0":"1";
+  bMin.onclick=()=>{
+    tapeMin=!tapeMin;
+    try{ localStorage.setItem(KEY_UI, tapeMin?"min":"full"); }catch(e){}
+    renderTape(); ajustaHueco();
+  };
   document.getElementById("tapeFootLabel").textContent = (tapeGlobal||view==="resumen") ? "Total de los tickets" : "Total del ticket";
   document.getElementById("tapeTotal").textContent = eur(total);
   const el=document.getElementById("tape"); el.innerHTML="";
-  if(!state.people.length){ el.innerHTML='<p class="empty" style="color:#8B8A84">Añade a alguien para repartir.</p>'; return; }
+  if(!state.people.length){ el.innerHTML='<p class="empty" style="color:#8B8A84">Añade a alguien para repartir.</p>'; ajustaHueco(); return; }
   state.people.forEach(p=>{
     const r=document.createElement("div"); r.className="tape-row";
-    r.innerHTML=`<span class="nm">${p.name}</span><span class="lead"></span>
+    r.innerHTML=`<span class="nm">${esc(p.name)}</span><span class="lead"></span>
       <span class="pct">${total?Math.round(per[p.id]/total*100):0}%</span>
       <span class="amt">${eur(per[p.id])}</span>`;
     const nm=r.querySelector(".nm"); nm.style.color=p.color; nm.style.filter="brightness(1.9) saturate(.8)";
@@ -690,6 +743,7 @@ function renderTape(){
       <span class="amt">${eur(unassigned)}</span>`;
     el.appendChild(r);
   }
+  ajustaHueco();
 }
 
 function render(){
@@ -771,7 +825,9 @@ function adopta(s){
   state=s;
   state.assign=state.assign||{};
   state.payments=state.payments||[];
+  state.borrados=state.borrados||[];
   state.tickets.forEach(t=>{ t.items=t.items||[]; if(t.paidBy===undefined) t.paidBy=null; });
+  fusionaTicketsDelCodigo();
   if(!state.tickets.some(t=>t.id===view)) view = state.tickets[0] ? state.tickets[0].id : "resumen";
   return true;
 }
@@ -780,7 +836,12 @@ function load(){
   for(const k of [KEY, KEY_BK]){
     try{
       const v=localStorage.getItem(k);
-      if(v && adopta(JSON.parse(v))){ marcaGuardado(aviso); return; }
+      if(v && adopta(JSON.parse(v))){
+        marcaGuardado(semillasNuevas
+          ? aviso+" · "+semillasNuevas+(semillasNuevas>1?" gastos nuevos":" gasto nuevo")+" del código"
+          : aviso);
+        return;
+      }
     }catch(e){ hayAlmacen=false; }
     aviso="Recuperado de la copia de respaldo";
   }
@@ -788,6 +849,20 @@ function load(){
   marcaGuardado(hayAlmacen ? "Listo para empezar" : "El iPhone no deja guardar. Usa la copia de seguridad de abajo.", !hayAlmacen);
 }
 load(); render();
+
+/* el hueco se recalcula si cambia la tira, si giras el móvil o si aparece el teclado */
+if(window.ResizeObserver){
+  const ro=new ResizeObserver(ajustaHueco);
+  ro.observe(document.querySelector(".tape"));
+}
+window.addEventListener("resize", ajustaHueco);
+window.addEventListener("orientationchange", ()=>setTimeout(ajustaHueco,300));
+ajustaHueco();
+
+/* para que la app abra en el súper aunque no haya cobertura */
+if("serviceWorker" in navigator){
+  window.addEventListener("load", ()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));
+}
 </script>
 </body>
 </html>
