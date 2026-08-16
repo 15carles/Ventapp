@@ -478,6 +478,15 @@ function peopleBlock(){
   el.appendChild(add); s.appendChild(el); return s;
 }
 
+/* Repinta solo la línea de arriba (cantidad, nombre, precio) sin rehacer la página:
+   mientras editas, el cursor se queda donde está pero ves el cambio al momento. */
+function pintaLinea(top, it){
+  const unit = it.qty>1 ? `<span class="unit">${esc(it.qty)} × ${eur(Math.round(it.total/it.qty))}</span>` : "";
+  top.querySelector(".qty").textContent = it.qty;
+  top.querySelector(".name").innerHTML = esc(it.name)+unit;
+  top.querySelector(".price").textContent = eur(it.total);
+}
+
 function visibleItems(t){
   return t.items.filter(it=>{
     if(filterCat!=="all" && it.cat!==filterCat) return false;
@@ -551,7 +560,41 @@ function ticketView(){
   bClr.onclick=()=>{ visibleItems(t).forEach(it=>state.assign[it.id]=[]); save(); render(); };
   const bEd=document.createElement("button"); bEd.textContent= editMode?"Terminar edición":"Editar precios";
   bEd.onclick=()=>{ editMode=!editMode; render(); };
-  bulk.append(bAll,bClr,bEd); sF.appendChild(bulk); frag.appendChild(sF);
+  bulk.append(bAll,bClr,bEd); sF.appendChild(bulk);
+
+  /* Lo que más cuesta de esta app es marcar 53 líneas persona a persona: repartir
+     un ticket entre 4 de 7 eran 212 toques. Con esto, filtras (p.ej. Alcohol) y
+     marcas a alguien en todas las visibles de una vez. Si ya está en todas, lo quita. */
+  const sPer=document.createElement("section");
+  sPer.innerHTML='<p class="sec-title">Marcar de golpe en lo que se ve</p>';
+  const pc2=document.createElement("div"); pc2.className="chips";
+  const visN=visibleItems(t);
+  state.people.forEach(p=>{
+    const cuantos=visN.filter(it=>(state.assign[it.id]||[]).includes(p.id)).length;
+    const enTodas = visN.length>0 && cuantos===visN.length;
+    const b=document.createElement("button"); b.className="chip";
+    b.dataset.on = enTodas?"1":"0";
+    b.textContent = p.name + (cuantos && !enTodas ? ` ${cuantos}/${visN.length}` : "");
+    b.title = enTodas ? `Quitar a ${p.name} de las ${visN.length} líneas visibles`
+                      : `Marcar a ${p.name} en las ${visN.length} líneas visibles`;
+    if(enTodas){ b.style.background=p.color; b.style.borderColor=p.color; }
+    b.onclick=()=>{
+      const v=visibleItems(t);
+      if(!v.length) return;
+      const quitar = v.every(it=>(state.assign[it.id]||[]).includes(p.id));
+      v.forEach(it=>{
+        const cur=state.assign[it.id]||[];
+        state.assign[it.id] = quitar ? cur.filter(x=>x!==p.id)
+                                     : (cur.includes(p.id) ? cur : [...cur, p.id]);
+      });
+      save(); render();
+    };
+    pc2.appendChild(b);
+  });
+  sPer.appendChild(pc2);
+  if(!visN.length) sPer.appendChild(Object.assign(document.createElement("p"),
+    {className:"empty", textContent:"No hay líneas a la vista con este filtro."}));
+  frag.appendChild(sF); frag.appendChild(sPer);
 
   /* lista */
   const sL=document.createElement("section");
@@ -563,10 +606,9 @@ function ticketView(){
   vis.forEach(it=>{
     const who=state.assign[it.id]||[];
     const row=document.createElement("div"); row.className="item"+(who.length?"":" unassigned");
-    const unit = it.qty>1 ? `<span class="unit">${it.qty} × ${eur(Math.round(it.total/it.qty))}</span>` : "";
     const top=document.createElement("div"); top.className="item-top";
-    top.innerHTML=`<span class="qty">${esc(it.qty)}</span><span class="name">${esc(it.name)}${unit}</span>
-      <span class="price">${eur(it.total)}</span>`;
+    top.innerHTML=`<span class="qty"></span><span class="name"></span><span class="price"></span>`;
+    pintaLinea(top, it);
     row.appendChild(top);
     const as=document.createElement("div"); as.className="assign";
     const all=document.createElement("button"); all.className="tog all"; all.textContent="Todos";
@@ -585,14 +627,16 @@ function ticketView(){
     row.appendChild(as);
     if(editMode){
       const ed=document.createElement("div"); ed.className="edit-row";
-      const nm=document.createElement("input"); nm.value=it.name; nm.oninput=e=>{it.name=e.target.value;save();};
+      const nm=document.createElement("input"); nm.value=it.name;
+      nm.oninput=e=>{ it.name=e.target.value; pintaLinea(top,it); save(); };
       const q=document.createElement("input"); q.className="w-qty"; q.type="number"; q.min="1"; q.value=it.qty;
       q.oninput=e=>{ const n=parseInt(e.target.value,10);
-        if(!isNaN(n) && n>=1){ it.qty=n; save(); } };
+        if(!isNaN(n) && n>=1){ it.qty=n; pintaLinea(top,it); save(); } };
       const pr=document.createElement("input"); pr.className="w-eur"; pr.inputMode="decimal";
       pr.value=(it.total/100).toFixed(2).replace(".",",");
       pr.oninput=e=>{const v=parseFloat(e.target.value.replace(",","."));
-        if(!isNaN(v) && v>=0){ it.total=Math.round(v*100); save(); renderHeader(); renderTabs(); renderTape(); }};
+        if(!isNaN(v) && v>=0){ it.total=Math.round(v*100); pintaLinea(top,it);
+          save(); renderHeader(); renderTabs(); renderTape(); }};
       const del=document.createElement("button"); del.className="del"; del.textContent="Borrar";
       del.onclick=()=>{ t.items=t.items.filter(x=>x.id!==it.id); delete state.assign[it.id]; save(); render(); };
       ed.append(nm,q,pr,del); row.appendChild(ed);
@@ -647,12 +691,25 @@ function resumenView(){
       <b>${esc(m.from.name)}</b><span class="arrow">→</span>
       <span class="dot" data-p="${esc(m.to.id)}" style="background:${esc(m.to.color)}">${esc(initials(m.to.name))}</span>
       <b>${esc(m.to.name)}</b><span class="amt">${eur(m.amt)}</span>`;
-    const ok=document.createElement("button"); ok.className="done"; ok.textContent="Ya pagado";
-    ok.onclick=()=>{
-      state.payments.push({id:"m"+Date.now(), from:m.from.id, to:m.to.id, amt:m.amt, when:hoy()});
+    const anota=(amt)=>{
+      state.payments.push({id:"m"+Date.now(), from:m.from.id, to:m.to.id, amt, when:hoy()});
       save(); render();
     };
+    const ok=document.createElement("button"); ok.className="done"; ok.textContent="Ya pagado";
+    ok.onclick=()=>anota(m.amt);
     d.appendChild(ok);
+    /* en la vida real se paga "toma 15" y no 14,87: si no, no se puede anotar */
+    const otra=document.createElement("button"); otra.className="undo"; otra.textContent="Otra";
+    otra.title="Anotar otra cantidad";
+    otra.onclick=()=>{
+      const txt=prompt(`¿Cuánto le ha pagado ${m.from.name} a ${m.to.name}? (en €)`,
+        (m.amt/100).toFixed(2).replace(".",","));
+      if(txt===null) return;
+      const v=parseFloat(String(txt).replace(",","."));
+      if(isNaN(v) || v<=0){ alert("Escribe una cantidad en euros, por ejemplo 15 o 14,87."); return; }
+      anota(Math.round(v*100));
+    };
+    d.appendChild(otra);
     wrap.appendChild(d);
   });
   if(unassigned){
@@ -695,7 +752,65 @@ function resumenView(){
     tl.appendChild(r);
   });
   s3.appendChild(tl); frag.appendChild(s3);
+
+  /* La app vive en un solo móvil: el resto del grupo no ve nada. Esto saca el
+     resumen como texto plano para pegarlo en el grupo de WhatsApp. */
+  const s4=document.createElement("section");
+  s4.innerHTML='<p class="sec-title">Contárselo al grupo</p>';
+  const bCopia=document.createElement("button"); bCopia.className="add-person";
+  bCopia.textContent="Copiar resumen";
+  const salida=document.createElement("textarea"); salida.rows=6;
+  salida.style.cssText="width:100%;margin-top:9px;display:none;font-family:'JetBrains Mono',monospace;"+
+    "font-size:11px;border:1px solid var(--rule);border-radius:6px;padding:7px;background:var(--paper-2);color:var(--ink)";
+  const aviso=document.createElement("p"); aviso.className="note";
+  bCopia.onclick=async()=>{
+    const txt=resumenTexto();
+    salida.value=txt; salida.style.display="block";
+    try{
+      await navigator.clipboard.writeText(txt);
+      aviso.textContent="Copiado. Ya lo puedes pegar en el grupo.";
+    }catch(e){
+      salida.select();
+      aviso.textContent="Cópialo a mano: ya está seleccionado.";
+    }
+  };
+  s4.append(bCopia, salida, aviso); frag.appendChild(s4);
   return frag;
+}
+
+function resumenTexto(){
+  const {bal,moves,per,paid}=settle();
+  const {unassigned,total}=split(state.tickets);
+  const L=[];
+  L.push(`CUENTAS DE LA COMPRA — ${eur(total)}`);
+  L.push(`${state.tickets.length} tickets · ${state.people.length} personas`);
+  L.push("");
+  L.push("LO QUE HA GASTADO CADA UNO");
+  bal.forEach(b=>L.push(`· ${b.p.name}: ${eur(per[b.p.id])}` +
+    (paid[b.p.id] ? `  (puso ${eur(paid[b.p.id])})` : "")));
+  const sinPagador=state.tickets.filter(t=>!t.paidBy);
+  L.push("");
+  if(unassigned){
+    L.push(`OJO: quedan ${eur(unassigned)} sin asignar, las cuentas no son definitivas.`);
+    L.push("");
+  }
+  if(sinPagador.length){
+    L.push(`Falta decir quién pagó ${sinPagador.length===1?"un ticket":sinPagador.length+" tickets"}, así que todavía no hay liquidación.`);
+  }else if(!moves.length){
+    L.push("Nadie debe nada a nadie.");
+  }else{
+    L.push("QUIÉN PAGA A QUIÉN");
+    moves.forEach(m=>L.push(`· ${m.from.name} → ${m.to.name}: ${eur(m.amt)}`));
+  }
+  if((state.payments||[]).length){
+    L.push("");
+    L.push("YA SE HA PAGADO");
+    state.payments.forEach(m=>{
+      const f=state.people.find(p=>p.id===m.from), t=state.people.find(p=>p.id===m.to);
+      L.push(`· ${f?f.name:"?"} → ${t?t.name:"?"}: ${eur(m.amt)}`);
+    });
+  }
+  return L.join("\n");
 }
 
 /* La tira de abajo es fija y crece con el nº de personas: con 7 medía 300px pero el
