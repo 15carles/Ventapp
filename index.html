@@ -346,18 +346,29 @@ const ticket = id => state.tickets.find(t=>t.id===id);
 const ticketTotal = t => t.items.reduce((s,i)=>s+i.total,0);
 const grandTotal = () => state.tickets.reduce((s,t)=>s+ticketTotal(t),0);
 
-/* ---------- reparto exacto al céntimo ---------- */
+/* ---------- reparto exacto al céntimo ----------
+   Cada línea se parte entre los marcados. Los céntimos que no caben justos iban
+   antes por turno según el nº de línea, y eso desviaba hasta 9 céntimos entre
+   personas. Ahora se lleva la cuenta de lo que a cada uno se le debe de verdad
+   (con decimales) y el céntimo suelto va a quien más se le deba en ese momento:
+   la suma sigue siendo el total exacto y nadie se desvía más de un céntimo.   */
 function split(tickets){
-  const per={}; state.people.forEach(p=>per[p.id]=0);
+  const per={}, exacto={};
+  state.people.forEach(p=>{ per[p.id]=0; exacto[p.id]=0; });
   let unassigned=0, total=0, pending=0;
-  tickets.forEach(t => t.items.forEach((it,idx) => {
+  tickets.forEach(t => t.items.forEach(it => {
     total += it.total;
     const who=(state.assign[it.id]||[]).filter(id=>state.people.some(p=>p.id===id));
     if(!who.length){ unassigned+=it.total; pending++; return; }
     const base=Math.floor(it.total/who.length);
     const rest=it.total-base*who.length;
-    who.forEach(id=>per[id]+=base);
-    for(let k=0;k<rest;k++) per[who[(idx+k)%who.length]] += 1;
+    const cuota=it.total/who.length;
+    who.forEach(id=>{ per[id]+=base; exacto[id]+=cuota; });
+    if(rest){
+      const orden=[...who].sort((a,b)=>
+        (exacto[b]-per[b]) - (exacto[a]-per[a]) || (a<b?-1:a>b?1:0));
+      for(let k=0;k<rest;k++) per[orden[k]] += 1;
+    }
   }));
   return {per, unassigned, total, pending};
 }
@@ -375,19 +386,92 @@ function netPaid(){
   });
   return {paid, net};
 }
-function settle(){
-  const {per}=split(state.tickets), {paid, net}=netPaid();
-  const bal=state.people.map(p=>({p, v: net[p.id]-per[p.id]}));
-  const deb=bal.filter(b=>b.v<0).map(b=>({p:b.p,v:-b.v})).sort((a,b)=>b.v-a.v);
-  const cre=bal.filter(b=>b.v>0).map(b=>({...b})).sort((a,b)=>b.v-a.v);
+/* ---------- liquidación con el mínimo de pagos ----------
+
+   Emparejar "el que más debe con el que más cobra" (lo de antes) siempre acaba,
+   pero no da el mínimo: si tres personas se saldan entre ellas, ese método puede
+   arrastrarlas al resto y generar pagos de más.
+
+   El mínimo real es: (personas con saldo) − (número máximo de grupos que se
+   saldan solos, es decir cuyos saldos suman cero). Dentro de un grupo que ya no
+   se puede partir en otros dos que cuadren hacen falta exactamente k−1 pagos.
+
+   Encontrar ese número máximo de grupos es un problema duro en general, pero con
+   la gente que cabe en una compra se resuelve exacto probando subconjuntos
+   (programación dinámica sobre máscaras de bits). Por encima del tope se vuelve
+   al método de siempre, que sigue dando cuentas correctas.                     */
+const TOPE_EXACTO = 14;
+
+function reparteDentroDelGrupo(grupo){
+  const deb=grupo.filter(b=>b.v<0).map(b=>({p:b.p, v:-b.v})).sort((a,b)=>b.v-a.v);
+  const cre=grupo.filter(b=>b.v>0).map(b=>({p:b.p, v:b.v})).sort((a,b)=>b.v-a.v);
   const moves=[]; let i=0,j=0;
   while(i<deb.length && j<cre.length){
     const m=Math.min(deb[i].v, cre[j].v);
     if(m>0) moves.push({from:deb[i].p, to:cre[j].p, amt:m});
     deb[i].v-=m; cre[j].v-=m;
-    if(deb[i].v<=0) i++; if(cre[j].v<=0) j++;
+    if(deb[i].v<=0) i++;
+    if(cre[j].v<=0) j++;
   }
-  return {bal, moves, per, paid, net};
+  return moves;
+}
+
+/* parte a la gente en el mayor nº posible de grupos que suman cero */
+function gruposQueSeSaldanSolos(conSaldo){
+  const n=conSaldo.length, N=1<<n;
+  const suma=new Float64Array(N);
+  const bit=new Int32Array(N);            // índice del bit más bajo de cada máscara
+  for(let i=0;i<n;i++) bit[1<<i]=i;
+  for(let m=1;m<N;m++){ const low=m&-m; suma[m]=suma[m^low]+conSaldo[bit[low]].v; }
+
+  const dp=new Int16Array(N).fill(-1);    // máximo de grupos; -1 = imposible
+  const usado=new Int32Array(N);
+  dp[0]=0;
+  for(let m=1;m<N;m++){
+    const low=m&-m;
+    let mejor=-1, mejorSub=0;
+    // recorremos los subconjuntos de m que contienen el elemento más bajo
+    for(let sub=m; sub; sub=(sub-1)&m){
+      if(!(sub&low)) continue;
+      if(suma[sub]!==0) continue;
+      const resto=dp[m^sub];
+      if(resto>=0 && 1+resto>mejor){ mejor=1+resto; mejorSub=sub; }
+    }
+    dp[m]=mejor; usado[m]=mejorSub;
+  }
+
+  const grupos=[];
+  let m=N-1;
+  while(m && dp[m]>0){
+    const sub=usado[m], g=[];
+    for(let i=0;i<n;i++) if(sub&(1<<i)) g.push(conSaldo[i]);
+    grupos.push(g); m^=sub;
+  }
+  return grupos.length ? grupos : [conSaldo];
+}
+
+let cacheLiq={clave:null, moves:null};
+function liquida(bal){
+  const conSaldo=bal.filter(b=>b.v!==0).map(b=>({p:b.p, v:b.v}));
+  if(!conSaldo.length) return [];
+  // los saldos deben cuadrar; si no (falta decir quién pagó), no hay liquidación válida
+  if(conSaldo.reduce((a,b)=>a+b.v,0)!==0) return reparteDentroDelGrupo(conSaldo);
+  if(conSaldo.length>TOPE_EXACTO) return reparteDentroDelGrupo(conSaldo);
+
+  const clave=conSaldo.map(b=>b.p.id+":"+b.v).join("|");
+  if(cacheLiq.clave===clave) return cacheLiq.moves;
+
+  const moves=[];
+  gruposQueSeSaldanSolos(conSaldo).forEach(g=>moves.push(...reparteDentroDelGrupo(g)));
+  moves.sort((a,b)=>b.amt-a.amt);
+  cacheLiq={clave, moves};
+  return moves;
+}
+
+function settle(){
+  const {per}=split(state.tickets), {paid, net}=netPaid();
+  const bal=state.people.map(p=>({p, v: net[p.id]-per[p.id]}));
+  return {bal, moves:liquida(bal), per, paid, net};
 }
 
 /* ---------------- render ---------------- */
