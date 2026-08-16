@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cuentas</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Cuentas">
+<meta name="theme-color" content="#EDEAE2">
+<meta name="description" content="Reparto de gastos compartidos">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<link rel="icon" href="./icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;900&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#EDEAE2; --paper-2:#F7F5F0; --ink:#17181A; --ink-soft:#6B6A64;
+  --rule:#CFCBC0; --leaf:#1F5D45; --warn:#A83A21; --tape:#111214;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+body{background:var(--paper);color:var(--ink);
+  font-family:'Archivo',-apple-system,BlinkMacSystemFont,'Helvetica Neue',sans-serif;
+  font-size:15px;line-height:1.35;padding-bottom:160px}
+.mono{font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums}
+
+header{position:sticky;top:0;z-index:30;background:var(--paper);border-bottom:1px solid var(--rule);
+  padding:calc(12px + env(safe-area-inset-top)) 0 0}
+.hpad{padding:0 16px}
+.eyebrow{font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.14em;
+  text-transform:uppercase;color:var(--ink-soft);display:flex;justify-content:space-between;gap:8px}
+h1{font-size:26px;font-weight:900;letter-spacing:-.025em;margin:5px 0 0;line-height:1}
+.head-row{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.head-total{font-size:26px;font-weight:700;letter-spacing:-.02em}
+
+/* pestañas de tickets, como recortes de tique */
+.tabs{display:flex;gap:7px;overflow-x:auto;padding:11px 16px 12px;-webkit-overflow-scrolling:touch}
+.tabs::-webkit-scrollbar{display:none}
+.tab{flex:none;border:1.5px solid var(--rule);background:var(--paper-2);border-radius:3px;
+  padding:7px 11px 8px;cursor:pointer;text-align:left;min-width:112px;font:inherit;position:relative}
+.tab .shop{display:block;font-size:9.5px;letter-spacing:.13em;text-transform:uppercase;
+  font-family:'JetBrains Mono',monospace;color:var(--ink-soft)}
+.tab .amt{display:block;font-family:'JetBrains Mono',monospace;font-weight:700;font-size:15px;margin-top:3px}
+.tab .when{display:block;font-size:10.5px;color:var(--ink-soft);margin-top:1px}
+.tab[data-on="1"]{border-color:var(--ink);background:var(--ink)}
+.tab[data-on="1"] .shop,.tab[data-on="1"] .when{color:#9C9A93}
+.tab[data-on="1"] .amt{color:var(--paper-2)}
+.tab .flag{position:absolute;top:-5px;right:-4px;width:9px;height:9px;border-radius:50%;background:var(--warn)}
+.tab.new{border-style:dashed;border-color:var(--ink-soft);min-width:88px}
+.tab.new .amt{font-size:20px;line-height:1;color:var(--ink-soft)}
+
+.meta{display:grid;gap:8px}
+.field{display:flex;align-items:center;gap:10px}
+.field span{font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--ink-soft);width:62px;flex:none}
+.field input{flex:1;font:inherit;font-size:14.5px;font-weight:500;color:var(--ink);
+  border:1px solid var(--rule);background:var(--paper-2);border-radius:6px;padding:7px 9px;min-width:0}
+.danger-btn{margin-top:11px;border:1px solid var(--warn);color:var(--warn);background:transparent;
+  border-radius:6px;padding:6px 11px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer}
+.pay .done{margin-left:9px;border:1.5px solid var(--leaf);background:var(--leaf);color:#fff;
+  border-radius:6px;padding:5px 10px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;flex:none}
+.sum-row .undo{border:1px solid var(--rule);background:transparent;color:var(--ink-soft);
+  border-radius:6px;padding:4px 9px;font:inherit;font-size:11.5px;cursor:pointer;flex:none;margin-left:9px}
+
+.bar{height:5px;background:var(--rule);border-radius:99px;overflow:hidden;display:flex}
+.bar > i{display:block;height:100%}
+.bar-note{font-size:11.5px;color:var(--ink-soft);margin:5px 0 10px;display:flex;justify-content:space-between}
+.bar-note b{color:var(--warn);font-weight:700}
+
+section{padding:16px 16px 0}
+.sec-title{font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.14em;
+  text-transform:uppercase;color:var(--ink-soft);margin:0 0 9px;display:flex;align-items:center;gap:8px}
+.sec-title::after{content:"";flex:1;height:1px;background:var(--rule)}
+
+.people{display:flex;flex-wrap:wrap;gap:7px}
+.person{display:flex;align-items:center;gap:7px;border:1.5px solid var(--ink);
+  background:var(--paper-2);border-radius:99px;padding:5px 6px 5px 5px}
+.dot{width:20px;height:20px;border-radius:50%;flex:none;display:grid;place-items:center;
+  color:#fff;font-size:9.5px;font-weight:700;font-family:'JetBrains Mono',monospace}
+.person input{border:0;background:transparent;font:inherit;font-weight:700;font-size:14px;
+  color:var(--ink);width:6.2em;padding:0;outline:none}
+.person .x{border:0;background:transparent;color:var(--ink-soft);font-size:16px;line-height:1;padding:0 3px;cursor:pointer}
+.add-person{border:1.5px dashed var(--ink-soft);background:transparent;border-radius:99px;
+  padding:6px 13px;font:inherit;font-weight:700;font-size:13.5px;color:var(--ink-soft);cursor:pointer}
+
+.chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:3px}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;border:1px solid var(--rule);background:var(--paper-2);border-radius:99px;
+  padding:6px 12px;font:inherit;font-size:13px;font-weight:500;color:var(--ink-soft);cursor:pointer;white-space:nowrap}
+.chip[data-on="1"]{background:var(--ink);border-color:var(--ink);color:var(--paper-2);font-weight:700}
+.chip.alert[data-on="1"]{background:var(--warn);border-color:var(--warn)}
+
+.bulk{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px;color:var(--ink-soft)}
+.bulk button{border:1px solid var(--ink);background:var(--paper-2);border-radius:6px;padding:5px 10px;
+  font:inherit;font-size:12.5px;font-weight:700;color:var(--ink);cursor:pointer}
+
+.item{border-bottom:1px dotted var(--rule);padding:11px 0 10px}
+.item.unassigned{background:linear-gradient(90deg,rgba(168,58,33,.07),transparent 60%);
+  box-shadow:inset 3px 0 0 var(--warn);padding-left:9px;margin-left:-9px}
+.item-top{display:flex;align-items:flex-start;gap:9px}
+.qty{font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:700;flex:none;min-width:26px;
+  height:20px;padding:0 5px;border-radius:5px;background:var(--ink);color:var(--paper-2);
+  display:grid;place-items:center;margin-top:1px}
+.name{flex:1;font-weight:500;font-size:14.5px;letter-spacing:-.01em}
+.unit{display:block;font-size:11px;color:var(--ink-soft);font-family:'JetBrains Mono',monospace;margin-top:2px}
+.price{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:14.5px;flex:none}
+.assign{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px;padding-left:35px}
+.tog{border:1.5px solid var(--rule);background:transparent;border-radius:99px;height:27px;min-width:29px;
+  padding:0 4px;display:grid;place-items:center;cursor:pointer;
+  font-family:'JetBrains Mono',monospace;font-size:10.5px;font-weight:700;color:var(--ink-soft)}
+.tog[data-on="1"]{color:#fff;border-color:transparent}
+.tog.all{padding:0 11px;font-family:'Archivo',sans-serif;font-size:12px;color:var(--ink);border-color:var(--ink)}
+.tog.all[data-on="1"]{background:var(--ink);color:var(--paper-2)}
+.edit-row{display:flex;gap:6px;margin-top:8px;padding-left:35px}
+.edit-row input{font-family:'JetBrains Mono',monospace;font-size:13px;border:1px solid var(--rule);
+  background:var(--paper-2);border-radius:6px;padding:5px 7px;width:100%;color:var(--ink)}
+.edit-row input.w-qty{max-width:60px}
+.edit-row input.w-eur{max-width:86px;text-align:right}
+.edit-row .del{border:1px solid var(--warn);color:var(--warn);background:transparent;border-radius:6px;
+  padding:0 9px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;flex:none}
+
+/* resumen */
+.sum-row{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px dotted var(--rule)}
+.sum-row .who{flex:1}
+.sum-row .who b{display:block;font-size:15px;letter-spacing:-.01em}
+.sum-row .who span{font-size:11.5px;color:var(--ink-soft);font-family:'JetBrains Mono',monospace}
+.sum-row .bal{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:15.5px;text-align:right}
+.sum-row .bal small{display:block;font-size:10px;letter-spacing:.1em;text-transform:uppercase;
+  font-weight:500;color:var(--ink-soft);margin-top:2px}
+.pay{display:flex;align-items:center;gap:9px;padding:11px 12px;border:1.5px solid var(--ink);
+  border-radius:8px;background:var(--paper-2);margin-bottom:7px;font-size:14.5px}
+.pay .arrow{font-family:'JetBrains Mono',monospace;color:var(--ink-soft)}
+.pay .amt{margin-left:auto;font-family:'JetBrains Mono',monospace;font-weight:700}
+.note{font-size:12.5px;color:var(--ink-soft);line-height:1.5;margin:9px 0 0}
+
+.tape{position:fixed;left:0;right:0;bottom:0;z-index:40;background:var(--tape);color:var(--paper-2);
+  padding:14px 16px calc(14px + env(safe-area-inset-bottom))}
+.tape::before{content:"";position:absolute;top:-8px;left:0;right:0;height:8px;
+  background:radial-gradient(circle at 5px 0, transparent 5px, var(--tape) 5.5px);
+  background-size:10px 8px;background-repeat:repeat-x}
+.tape-head{font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:.16em;text-transform:uppercase;
+  color:#8B8A84;display:flex;justify-content:space-between;margin-bottom:9px;gap:10px}
+.tape-head button{background:transparent;border:1px solid #3A3A3A;color:#8B8A84;border-radius:99px;
+  padding:2px 9px;font:inherit;font-size:9.5px;letter-spacing:.12em;text-transform:uppercase;cursor:pointer}
+.tape-head button[data-on="1"]{background:#2A2A2A;color:var(--paper-2);border-color:#2A2A2A}
+.tape-list{display:grid;gap:6px;max-height:30vh;overflow-y:auto}
+.tape-row{display:flex;align-items:baseline;gap:7px;font-size:14px}
+.tape-row .nm{font-weight:700;white-space:nowrap;max-width:44%;overflow:hidden;text-overflow:ellipsis}
+.tape-row .lead{flex:1;border-bottom:1px dotted #4A4A4A;transform:translateY(-4px)}
+.tape-row .amt{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:15px}
+.tape-row .pct{font-family:'JetBrains Mono',monospace;font-size:10.5px;color:#8B8A84;min-width:34px;text-align:right}
+.tape-row.left .nm,.tape-row.left .amt{color:#E58A6E}
+.tape-foot{border-top:1px solid #333;margin-top:10px;padding-top:9px;display:flex;justify-content:space-between;
+  align-items:baseline;font-family:'JetBrains Mono',monospace;font-size:11px;color:#8B8A84}
+.tape-foot b{font-size:16px;color:var(--paper-2)}
+.empty{color:var(--ink-soft);font-size:13px;padding:6px 0}
+footer{padding:22px 16px 8px;color:var(--ink-soft);font-size:11.5px;line-height:1.5}
+footer button{margin-right:7px;background:transparent;border:1px solid var(--rule);border-radius:6px;padding:6px 11px;
+  font:inherit;font-size:12px;color:var(--ink-soft);cursor:pointer;margin-top:9px}
+:focus-visible{outline:2.5px solid var(--leaf);outline-offset:2px}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="hpad">
+    <div class="eyebrow"><span id="ebLeft">—</span><span id="ebRight">—</span></div>
+    <div class="head-row"><h1 id="hTitle">La compra</h1><div class="head-total mono" id="hTotal">—</div></div>
+  </div>
+  <div class="tabs" id="tabs"></div>
+  <div class="hpad">
+    <div class="bar" id="bar"></div>
+    <div class="bar-note"><span id="barLeft"></span><span id="barCount"></span></div>
+  </div>
+</header>
+
+<div id="app"></div>
+
+<footer>
+  Cada línea se divide a partes iguales entre los marcados y los céntimos sueltos se reparten rotando,
+  así que las partes siempre suman el total exacto del ticket.
+  <br><b id="saveNote" style="color:var(--leaf);font-weight:700">Se guarda solo</b>
+  <br><button id="saveNow">Guardar ahora</button>
+  <button id="reset">Empezar de cero</button>
+  <details id="backup" style="margin-top:12px">
+    <summary style="cursor:pointer;font-weight:700;color:var(--ink)">Copia de seguridad</summary>
+    <p style="margin:7px 0">Por si el guardado automático falla: copia este texto y guárdalo donde quieras.
+      Para recuperarlo, pégalo aquí y dale a Restaurar.</p>
+    <textarea id="bkText" rows="4" style="width:100%;font-family:'JetBrains Mono',monospace;font-size:10px;
+      border:1px solid var(--rule);border-radius:6px;padding:7px;background:var(--paper-2);color:var(--ink)"></textarea>
+    <button id="bkCopy">Copiar</button>
+    <button id="bkRestore">Restaurar lo pegado</button>
+    <span id="bkNote"></span>
+  </details>
+</footer>
+
+<div class="tape">
+  <div class="tape-head">
+    <span id="tapeMode"></span>
+    <button id="tapeScope"></button>
+  </div>
+  <div class="tape-list" id="tape"></div>
+  <div class="tape-foot"><span id="tapeFootLabel">Total</span><b class="mono" id="tapeTotal">—</b></div>
+</div>
+
+<script>
+const COLORS = ["#1F5D45","#B4472A","#2E4A7D","#8A5A1B","#6B3A6E","#1C6E78","#7A2E45","#4A5A20"];
+const CATS = {frescos:"Fruta y verdura", nevera:"Nevera", pizzas:"Pizzas",
+  despensa:"Despensa", bebidas:"Bebidas", alcohol:"Alcohol", hogar:"Hogar"};
+const PEOPLE = ["Cris","Jon","Pajas","Alba","Lluisa","Eddy","Carles"];
+const KEY = "compra-tickets-v3";
+
+/* ---------------- tickets ---------------- */
+const T = [
+  { id:"t1", shop:"Consum", place:"159 · Montserrat", date:"13.08.2026 19:34", ref:"C:0159 04/000053",
+    items:[
+      ["TOMATE RALLADO 250",1,125,"despensa"],
+      ["CEBOLLA TROCEADA 400 CONSUM",1,102,"nevera"],
+      ["AJOS TIERNOS 300 GR",1,199,"frescos"],
+      ["BOCADOS MEDITERRÁNEOS 160GR",2,798,"nevera"],
+      ["SALSA SETAS 450 CONSUM",2,322,"despensa"],
+      ["CALDO DE VERDURA CONSUM",1,95,"despensa"],
+      ["FIDEO Nº 4 GALLO 450",1,100,"despensa"]
+    ]},
+  { id:"t2", shop:"Consum", place:"Compra grande", date:"14.08.2026 18:24", ref:"C:0175 02/000062",
+    items:[
+      ["UVA BLANCA SIN SEMILLAS",1,215,"frescos"],
+      ["NECTARINA GRANEL",1,263,"frescos"],
+      ["PARAGUAYO",1,272,"frescos"],
+      ["ESPÁRRAGO TRIGUERO",1,279,"frescos"],
+      ["ZANAHORIA MESA 1 KG",1,120,"frescos"],
+      ["ESPINACA CONSUM 300",1,130,"frescos"],
+      ["GUACAMOLE 500 GR",1,395,"nevera"],
+      ["BROCHETA DE POLLO",1,289,"nevera"],
+      ["BROCHETA POLLO Y PIMIENTO",1,308,"nevera"],
+      ["BURGER MIXTA",1,269,"nevera"],
+      ["CRISPY CHICKEN",1,245,"nevera"],
+      ["BIZCOCHO CASERO CHOCOLATE",1,299,"despensa"],
+      ["JAMÓN COCIDO BRASA 160G",1,180,"nevera"],
+      ["PECHUGA PAVO FINAS CONSUM",1,230,"nevera"],
+      ["FUET ESPETEC 170 CONSUM",1,195,"nevera"],
+      ["FUET ESPETEC TARRADELLAS",1,249,"nevera"],
+      ["LONCHAS TIERNO CONSUM",3,597,"nevera"],
+      ["HUMMUS CLÁSICO 220G",1,105,"nevera"],
+      ["PIZZA JAMÓN Y QUESO",1,250,"pizzas"],
+      ["PIZZA QUESOS 390 TARRADELLAS",1,319,"pizzas"],
+      ["PIZZA POLLO CONSUM",1,290,"pizzas"],
+      ["PIZZA CARBONARA CONSUM",2,580,"pizzas"],
+      ["HUEVOS M DOCENA",1,285,"despensa"],
+      ["ACEITE OLIVA 1L SUAVE CONSUM",1,380,"despensa"],
+      ["ACEITUNAS HECHIZOS DEL SUR",1,219,"despensa"],
+      ["TORTILLA CHIPS SAL ZANUY",1,159,"despensa"],
+      ["PATATAS ONDULADAS CONSUM",1,110,"despensa"],
+      ["PATATAS CAMPESINAS CONSUM",1,120,"despensa"],
+      ["CONOS CONSUM 100G",1,80,"despensa"],
+      ["KÉTCHUP CONSUM 560G",1,105,"despensa"],
+      ["CAFÉ NATURAL CONSUM 250",1,250,"despensa"],
+      ["CREMA DE CACAO CONSUM 500",1,195,"despensa"],
+      ["MERMELADA FRAMBUESA HELIOS",1,255,"despensa"],
+      ["LECHE SEMI CONSUM 1L",2,168,"despensa"],
+      ["PAN DE MOLDE CONSUM 820",1,115,"despensa"],
+      ["MAXI BURGER CONSUM 300",1,85,"despensa"],
+      ["AGUA CONSUM 1,5L",6,162,"bebidas"],
+      ["AGUA CONSUM 8L",2,190,"bebidas"],
+      ["COCA-COLA PACK 2x2L",1,380,"bebidas"],
+      ["MONSTER GREEN LATA",1,179,"bebidas"],
+      ["MONSTER MANGO LATA",1,179,"bebidas"],
+      ["SCHWEPPES LIMÓN 1,5",3,390,"bebidas"],
+      ["FANTA NARANJA 2L",1,185,"bebidas"],
+      ["AMSTEL CLÁSICA PACK 12",3,1440,"alcohol"],
+      ["CERVEZA TURIA 0,33L",12,864,"alcohol"],
+      ["GINEBRA TANQUERAY",2,2700,"alcohol"],
+      ["RON AÑEJO BRUGAL",1,1595,"alcohol"],
+      ["HIGIÉNICO COMPACTO CONSUM 6",1,235,"hogar"],
+      ["PAPEL COCINA BLANCO CONSUM 4",1,219,"hogar"],
+      ["PAÑUELOS COMPACTOS 4C CONSUM",1,115,"hogar"],
+      ["GEL + CHAMPÚ KYREY",1,120,"hogar"],
+      ["VASOS",1,249,"hogar"],
+      ["BOLSA COMPRA RECICLADA",3,45,"hogar"]
+    ]},
+  { id:"t3", shop:"Charter", place:"3717 · Venta del Moro", date:"14.08.2026 20:20", ref:"C:3717 01/000009",
+    items:[
+      ["HIELO 2KG HIELIUM",2,238,"bebidas"],
+      ["MOSCATEL TURÍS 0,75",2,998,"alcohol"],
+      ["BOLSA COMPRA RECICLADA",1,15,"hogar"]
+    ]}
+];
+
+let state = null, view = "t2", filterCat = "all", onlyUnassigned = false, editMode = false, tapeGlobal = true;
+
+function fresh(){
+  return {
+    people: PEOPLE.map((n,i)=>({id:"p"+(i+1), name:n, color:COLORS[i%COLORS.length]})),
+    tickets: T.map(t => ({
+      id:t.id, shop:t.shop, place:t.place, date:t.date, ref:t.ref, paidBy:null,
+      items: t.items.map((r,i)=>({id:t.id+"-i"+(i+1), name:r[0], qty:r[1], total:r[2], cat:r[3]}))
+    })),
+    assign:{}, payments:[]
+  };
+}
+const eur = c => (c/100).toFixed(2).replace(".",",") + " €";
+const eurS = c => (c<0?"−":"") + (Math.abs(c)/100).toFixed(2).replace(".",",") + " €";
+function initials(n){
+  const name=(n||"").trim(); if(!name) return "?";
+  const f=name[0].toUpperCase();
+  const clash = state && state.people.filter(p=>((p.name||"").trim()[0]||"").toUpperCase()===f).length>1;
+  return clash ? f + (name[1]||"").toLowerCase() : f;
+}
+const ticket = id => state.tickets.find(t=>t.id===id);
+const ticketTotal = t => t.items.reduce((s,i)=>s+i.total,0);
+const grandTotal = () => state.tickets.reduce((s,t)=>s+ticketTotal(t),0);
+
+/* ---------- reparto exacto al céntimo ---------- */
+function split(tickets){
+  const per={}; state.people.forEach(p=>per[p.id]=0);
+  let unassigned=0, total=0, pending=0;
+  tickets.forEach(t => t.items.forEach((it,idx) => {
+    total += it.total;
+    const who=(state.assign[it.id]||[]).filter(id=>state.people.some(p=>p.id===id));
+    if(!who.length){ unassigned+=it.total; pending++; return; }
+    const base=Math.floor(it.total/who.length);
+    const rest=it.total-base*who.length;
+    who.forEach(id=>per[id]+=base);
+    for(let k=0;k<rest;k++) per[who[(idx+k)%who.length]] += 1;
+  }));
+  return {per, unassigned, total, pending};
+}
+function paidBy(){
+  const paid={}; state.people.forEach(p=>paid[p.id]=0);
+  state.tickets.forEach(t => { if(t.paidBy && paid[t.paidBy]!==undefined) paid[t.paidBy]+=ticketTotal(t); });
+  return paid;
+}
+/* lo que cada uno ha puesto ya de su bolsillo, contando las deudas saldadas a mano */
+function netPaid(){
+  const paid=paidBy(), net={...paid};
+  (state.payments||[]).forEach(m=>{
+    if(net[m.from]!==undefined) net[m.from]+=m.amt;
+    if(net[m.to]!==undefined)   net[m.to]  -=m.amt;
+  });
+  return {paid, net};
+}
+function settle(){
+  const {per}=split(state.tickets), {paid, net}=netPaid();
+  const bal=state.people.map(p=>({p, v: net[p.id]-per[p.id]}));
+  const deb=bal.filter(b=>b.v<0).map(b=>({p:b.p,v:-b.v})).sort((a,b)=>b.v-a.v);
+  const cre=bal.filter(b=>b.v>0).map(b=>({...b})).sort((a,b)=>b.v-a.v);
+  const moves=[]; let i=0,j=0;
+  while(i<deb.length && j<cre.length){
+    const m=Math.min(deb[i].v, cre[j].v);
+    if(m>0) moves.push({from:deb[i].p, to:cre[j].p, amt:m});
+    deb[i].v-=m; cre[j].v-=m;
+    if(deb[i].v<=0) i++; if(cre[j].v<=0) j++;
+  }
+  return {bal, moves, per, paid, net};
+}
+
+/* ---------------- render ---------------- */
+function renderTabs(){
+  const el=document.getElementById("tabs"); el.innerHTML="";
+  state.tickets.forEach(t=>{
+    const s=split([t]);
+    const b=document.createElement("button"); b.className="tab"; b.dataset.on = view===t.id?"1":"0";
+    b.innerHTML=`<span class="shop">${t.shop}</span><span class="amt">${eur(ticketTotal(t))}</span>
+      <span class="when">${t.date.slice(0,5)} · ${t.date.slice(11)}</span>`;
+    if(s.pending) b.insertAdjacentHTML("beforeend",'<span class="flag"></span>');
+    b.onclick=()=>{ view=t.id; filterCat="all"; render(); };
+    el.appendChild(b);
+  });
+  const r=document.createElement("button"); r.className="tab"; r.dataset.on = view==="resumen"?"1":"0";
+  r.innerHTML=`<span class="shop">Resumen</span><span class="amt">${eur(grandTotal())}</span>
+    <span class="when">${state.tickets.length} tickets</span>`;
+  r.onclick=()=>{ view="resumen"; render(); };
+  el.appendChild(r);
+  const n=document.createElement("button"); n.className="tab new"; n.title="Añadir un gasto nuevo";
+  n.innerHTML='<span class="shop">Añadir</span><span class="amt">+</span><span class="when">gasto nuevo</span>';
+  n.onclick=nuevoTicket;
+  el.appendChild(n);
+}
+
+function hoy(){
+  const d=new Date(), z=n=>String(n).padStart(2,"0");
+  return `${z(d.getDate())}.${z(d.getMonth()+1)}.${d.getFullYear()} ${z(d.getHours())}:${z(d.getMinutes())}`;
+}
+function nuevoTicket(){
+  const t={id:"t"+Date.now(), shop:"Gasto nuevo", place:"", date:hoy(), ref:"", paidBy:null, items:[]};
+  state.tickets.push(t); view=t.id; filterCat="all"; onlyUnassigned=false; editMode=true;
+  save(); render(); window.scrollTo(0,0);
+}
+
+function renderHeader(){
+  const scope = view==="resumen" ? state.tickets : [ticket(view)];
+  const {per,unassigned,total,pending}=split(scope);
+  document.getElementById("hTitle").textContent = view==="resumen" ? "Todo junto" : ticket(view).shop;
+  document.getElementById("hTotal").textContent = eur(total);
+  document.getElementById("ebLeft").textContent  = view==="resumen" ? "Cuentas del grupo" : ticket(view).place;
+  document.getElementById("ebRight").textContent = view==="resumen" ? state.people.length+" personas" : ticket(view).ref;
+  const bar=document.getElementById("bar"); bar.innerHTML="";
+  state.people.forEach(p=>{
+    const i=document.createElement("i");
+    i.style.width=(total?per[p.id]/total*100:0)+"%"; i.style.background=p.color; bar.appendChild(i);
+  });
+  document.getElementById("barLeft").innerHTML = unassigned ? `Sin asignar <b>${eur(unassigned)}</b>` : "Todo repartido";
+  document.getElementById("barCount").textContent = pending ? pending+" líneas pendientes" : "Listo";
+}
+
+/* refresca iniciales y nombres sin repintar la página (para no perder el cursor al escribir) */
+function refreshLabels(){
+  document.querySelectorAll("[data-p]").forEach(el=>{
+    const p=state.people.find(x=>x.id===el.dataset.p); if(!p) return;
+    if(el.classList.contains("dot") || el.classList.contains("tog")) el.textContent=initials(p.name);
+    else el.textContent=p.name;
+    el.title=p.name;
+  });
+}
+
+function peopleBlock(){
+  const s=document.createElement("section");
+  s.innerHTML='<p class="sec-title">Quién participa</p>';
+  const el=document.createElement("div"); el.className="people";
+  state.people.forEach(p=>{
+    const d=document.createElement("div"); d.className="person";
+    d.innerHTML=`<span class="dot" data-p="${p.id}" style="background:${p.color}">${initials(p.name)}</span>`;
+    const inp=document.createElement("input"); inp.value=p.name; inp.setAttribute("aria-label","Nombre");
+    inp.oninput=e=>{ p.name=e.target.value; refreshLabels(); renderTape(); save(); };
+    inp.onblur=()=>{ if(!p.name.trim()) p.name="Sin nombre"; render(); };
+    d.appendChild(inp);
+    const x=document.createElement("button"); x.className="x"; x.textContent="×"; x.title="Quitar";
+    x.onclick=()=>{
+      state.people=state.people.filter(q=>q.id!==p.id);
+      Object.keys(state.assign).forEach(k=>state.assign[k]=state.assign[k].filter(id=>id!==p.id));
+      state.tickets.forEach(t=>{ if(t.paidBy===p.id) t.paidBy=null; });
+      save(); render();
+    };
+    d.appendChild(x); el.appendChild(d);
+  });
+  const add=document.createElement("button"); add.className="add-person"; add.textContent="+ Persona";
+  add.onclick=()=>{ const n=state.people.length;
+    state.people.push({id:"p"+Date.now(), name:"Persona "+(n+1), color:COLORS[n%COLORS.length]});
+    save(); render(); };
+  el.appendChild(add); s.appendChild(el); return s;
+}
+
+function visibleItems(t){
+  return t.items.filter(it=>{
+    if(filterCat!=="all" && it.cat!==filterCat) return false;
+    if(onlyUnassigned && (state.assign[it.id]||[]).length) return false;
+    return true;
+  });
+}
+
+function ticketView(){
+  const t=ticket(view), frag=document.createDocumentFragment();
+  frag.appendChild(peopleBlock());
+
+  /* datos del ticket */
+  const sMeta=document.createElement("section");
+  sMeta.innerHTML='<p class="sec-title">Datos del gasto</p>';
+  const meta=document.createElement("div"); meta.className="meta";
+  const campo=(label,val,ph,fn)=>{
+    const l=document.createElement("label"); l.className="field";
+    l.innerHTML=`<span>${label}</span>`;
+    const i=document.createElement("input"); i.value=val||""; i.placeholder=ph;
+    i.oninput=e=>{ fn(e.target.value); save(); renderTabs(); renderHeader(); };
+    l.appendChild(i); return l;
+  };
+  meta.appendChild(campo("Sitio", t.shop, "Consum, bar, gasolinera…", v=>t.shop=v));
+  meta.appendChild(campo("Detalle", t.place, "sucursal o concepto", v=>t.place=v));
+  meta.appendChild(campo("Cuándo", t.date, "14.08.2026 20:20", v=>t.date=v));
+  sMeta.appendChild(meta);
+  const bDel=document.createElement("button"); bDel.className="danger-btn"; bDel.textContent="Borrar este gasto";
+  bDel.onclick=()=>{
+    if(!confirm(`Se borra "${t.shop}" y sus ${t.items.length} líneas. ¿Seguro?`)) return;
+    t.items.forEach(i=>delete state.assign[i.id]);
+    state.tickets=state.tickets.filter(x=>x.id!==t.id);
+    view = state.tickets.length ? state.tickets[0].id : "resumen";
+    save(); render();
+  };
+  sMeta.appendChild(bDel);
+  frag.appendChild(sMeta);
+
+  /* quién pagó este ticket */
+  const sPaid=document.createElement("section");
+  sPaid.innerHTML='<p class="sec-title">Quién pagó este ticket</p>';
+  const pc=document.createElement("div"); pc.className="chips";
+  const none=document.createElement("button"); none.className="chip";
+  none.dataset.on = t.paidBy?"0":"1"; none.textContent="Sin decidir";
+  none.onclick=()=>{ t.paidBy=null; save(); render(); }; pc.appendChild(none);
+  state.people.forEach(p=>{
+    const b=document.createElement("button"); b.className="chip"; b.textContent=p.name;
+    b.dataset.on = t.paidBy===p.id?"1":"0";
+    if(t.paidBy===p.id){ b.style.background=p.color; b.style.borderColor=p.color; }
+    b.onclick=()=>{ t.paidBy=p.id; save(); render(); }; pc.appendChild(b);
+  });
+  sPaid.appendChild(pc); frag.appendChild(sPaid);
+
+  /* filtros */
+  const sF=document.createElement("section");
+  sF.innerHTML='<p class="sec-title">Filtrar</p>';
+  const fc=document.createElement("div"); fc.className="chips";
+  const s1=split([t]);
+  const mk=(label,on,fn,cls)=>{const b=document.createElement("button");
+    b.className="chip"+(cls?" "+cls:""); b.dataset.on=on?"1":"0"; b.textContent=label; b.onclick=fn; fc.appendChild(b);};
+  mk("Sin asignar · "+eur(s1.unassigned), onlyUnassigned, ()=>{onlyUnassigned=!onlyUnassigned;render();}, "alert");
+  mk("Todo", filterCat==="all", ()=>{filterCat="all";render();});
+  Object.keys(CATS).forEach(c=>{ if(t.items.some(i=>i.cat===c)) mk(CATS[c], filterCat===c, ()=>{filterCat=c;render();}); });
+  sF.appendChild(fc);
+  const bulk=document.createElement("div"); bulk.className="bulk"; bulk.style.marginTop="10px";
+  bulk.innerHTML='<span>Con lo que se ve:</span>';
+  const bAll=document.createElement("button"); bAll.textContent="Marcar a todos";
+  bAll.onclick=()=>{ visibleItems(t).forEach(it=>state.assign[it.id]=state.people.map(p=>p.id)); save(); render(); };
+  const bClr=document.createElement("button"); bClr.textContent="Vaciar";
+  bClr.onclick=()=>{ visibleItems(t).forEach(it=>state.assign[it.id]=[]); save(); render(); };
+  const bEd=document.createElement("button"); bEd.textContent= editMode?"Terminar edición":"Editar precios";
+  bEd.onclick=()=>{ editMode=!editMode; render(); };
+  bulk.append(bAll,bClr,bEd); sF.appendChild(bulk); frag.appendChild(sF);
+
+  /* lista */
+  const sL=document.createElement("section");
+  const vis=visibleItems(t); const sum=vis.reduce((a,i)=>a+i.total,0);
+  sL.innerHTML=`<p class="sec-title">${vis.length} líneas · ${eur(sum)}</p>`;
+  const list=document.createElement("div");
+  if(!t.items.length) list.innerHTML='<p class="empty">Este gasto no tiene líneas todavía. Añade la primera abajo.</p>';
+  else if(!vis.length) list.innerHTML='<p class="empty">Nada que mostrar con este filtro.</p>';
+  vis.forEach(it=>{
+    const who=state.assign[it.id]||[];
+    const row=document.createElement("div"); row.className="item"+(who.length?"":" unassigned");
+    const unit = it.qty>1 ? `<span class="unit">${it.qty} × ${eur(Math.round(it.total/it.qty))}</span>` : "";
+    const top=document.createElement("div"); top.className="item-top";
+    top.innerHTML=`<span class="qty">${it.qty}</span><span class="name">${it.name}${unit}</span>
+      <span class="price">${eur(it.total)}</span>`;
+    row.appendChild(top);
+    const as=document.createElement("div"); as.className="assign";
+    const all=document.createElement("button"); all.className="tog all"; all.textContent="Todos";
+    all.dataset.on=(state.people.length && who.length===state.people.length)?"1":"0";
+    all.onclick=()=>{ state.assign[it.id]= who.length===state.people.length ? [] : state.people.map(p=>p.id); save(); render(); };
+    as.appendChild(all);
+    state.people.forEach(p=>{
+      const b=document.createElement("button"); b.className="tog"; b.textContent=initials(p.name); b.title=p.name;
+      b.dataset.p=p.id;
+      const on=who.includes(p.id); b.dataset.on=on?"1":"0"; b.setAttribute("aria-pressed",on?"true":"false");
+      if(on) b.style.background=p.color;
+      b.onclick=()=>{ const cur=state.assign[it.id]||[];
+        state.assign[it.id]= cur.includes(p.id) ? cur.filter(x=>x!==p.id) : [...cur,p.id]; save(); render(); };
+      as.appendChild(b);
+    });
+    row.appendChild(as);
+    if(editMode){
+      const ed=document.createElement("div"); ed.className="edit-row";
+      const nm=document.createElement("input"); nm.value=it.name; nm.oninput=e=>{it.name=e.target.value;save();};
+      const q=document.createElement("input"); q.className="w-qty"; q.type="number"; q.min="1"; q.value=it.qty;
+      q.oninput=e=>{ const n=parseInt(e.target.value,10);
+        if(!isNaN(n) && n>=1){ it.qty=n; save(); } };
+      const pr=document.createElement("input"); pr.className="w-eur"; pr.inputMode="decimal";
+      pr.value=(it.total/100).toFixed(2).replace(".",",");
+      pr.oninput=e=>{const v=parseFloat(e.target.value.replace(",","."));
+        if(!isNaN(v) && v>=0){ it.total=Math.round(v*100); save(); renderHeader(); renderTabs(); renderTape(); }};
+      const del=document.createElement("button"); del.className="del"; del.textContent="Borrar";
+      del.onclick=()=>{ t.items=t.items.filter(x=>x.id!==it.id); delete state.assign[it.id]; save(); render(); };
+      ed.append(nm,q,pr,del); row.appendChild(ed);
+    }
+    list.appendChild(row);
+  });
+  sL.appendChild(list);
+  const addI=document.createElement("button"); addI.className="add-person"; addI.style.margin="12px 0 0";
+  addI.textContent="+ Añadir producto";
+  addI.onclick=()=>{ t.items.push({id:t.id+"-n"+Date.now(), name:"Producto nuevo", qty:1, total:0,
+    cat: filterCat==="all"?"despensa":filterCat}); editMode=true; save(); render(); };
+  sL.appendChild(addI); frag.appendChild(sL);
+  return frag;
+}
+
+function resumenView(){
+  const frag=document.createDocumentFragment();
+  frag.appendChild(peopleBlock());
+  const {bal,moves,per,paid,net}=settle();
+  const {unassigned}=split(state.tickets);
+
+  const s1=document.createElement("section");
+  s1.innerHTML='<p class="sec-title">Consumido y pagado</p>';
+  const box=document.createElement("div");
+  bal.forEach(b=>{
+    const ajuste = net[b.p.id]-paid[b.p.id];
+    const extra = ajuste ? ` · saldado ${eurS(ajuste)}` : "";
+    const r=document.createElement("div"); r.className="sum-row";
+    r.innerHTML=`<span class="dot" data-p="${b.p.id}" style="background:${b.p.color}">${initials(b.p.name)}</span>
+      <span class="who"><b>${b.p.name}</b><span>gastó ${eur(per[b.p.id])} · puso ${eur(paid[b.p.id])}${extra}</span></span>
+      <span class="bal" style="color:${b.v<0?'var(--warn)':(b.v>0?'var(--leaf)':'var(--ink-soft)')}">
+        ${eurS(b.v)}<small>${b.v<0?'debe':(b.v>0?'le deben':'en paz')}</small></span>`;
+    box.appendChild(r);
+  });
+  s1.appendChild(box); frag.appendChild(s1);
+
+  const s2=document.createElement("section");
+  s2.innerHTML='<p class="sec-title">Liquidación</p>';
+  const wrap=document.createElement("div");
+  const sinPagador = state.tickets.filter(t=>!t.paidBy);
+  if(sinPagador.length){
+    wrap.innerHTML=`<p class="empty">Falta decir quién pagó ${sinPagador.length===1?"un ticket":sinPagador.length+" tickets"}
+      (${sinPagador.map(t=>t.shop+" "+t.date.slice(0,5)).join(", ")}). Márcalo en cada pestaña y aquí sale quién paga a quién.</p>`;
+  }
+  if(!moves.length && !sinPagador.length){
+    wrap.innerHTML='<p class="empty">Nadie debe nada a nadie.</p>';
+  }
+  // con un pagador sin marcar el reparto saldría torcido: mejor no enseñar cifras a medias
+  (sinPagador.length ? [] : moves).forEach(m=>{
+    const d=document.createElement("div"); d.className="pay";
+    d.innerHTML=`<span class="dot" data-p="${m.from.id}" style="background:${m.from.color}">${initials(m.from.name)}</span>
+      <b>${m.from.name}</b><span class="arrow">→</span>
+      <span class="dot" data-p="${m.to.id}" style="background:${m.to.color}">${initials(m.to.name)}</span>
+      <b>${m.to.name}</b><span class="amt">${eur(m.amt)}</span>`;
+    const ok=document.createElement("button"); ok.className="done"; ok.textContent="Ya pagado";
+    ok.onclick=()=>{
+      state.payments.push({id:"m"+Date.now(), from:m.from.id, to:m.to.id, amt:m.amt, when:hoy()});
+      save(); render();
+    };
+    d.appendChild(ok);
+    wrap.appendChild(d);
+  });
+  if(unassigned){
+    const n=document.createElement("p"); n.className="note";
+    n.innerHTML=`Ojo: quedan <b style="color:var(--warn)">${eur(unassigned)}</b> sin asignar a nadie,
+      así que estas cuentas todavía no son las definitivas.`;
+    wrap.appendChild(n);
+  }
+  s2.appendChild(wrap); frag.appendChild(s2);
+
+  if((state.payments||[]).length){
+    const s2b=document.createElement("section");
+    s2b.innerHTML='<p class="sec-title">Ya se ha pagado</p>';
+    const pl=document.createElement("div");
+    [...state.payments].reverse().forEach(m=>{
+      const f=state.people.find(p=>p.id===m.from), tp=state.people.find(p=>p.id===m.to);
+      const r=document.createElement("div"); r.className="sum-row";
+      r.innerHTML=`<span class="who"><b>${f?f.name:"?"} → ${tp?tp.name:"?"}</b><span>${m.when||""}</span></span>
+        <span class="bal" style="color:var(--leaf)">${eur(m.amt)}</span>`;
+      const u=document.createElement("button"); u.className="undo"; u.textContent="Deshacer";
+      u.onclick=()=>{ state.payments=state.payments.filter(x=>x.id!==m.id); save(); render(); };
+      r.appendChild(u); pl.appendChild(r);
+    });
+    s2b.appendChild(pl); frag.appendChild(s2b);
+  }
+
+  const s3=document.createElement("section");
+  s3.innerHTML='<p class="sec-title">Tickets</p>';
+  const tl=document.createElement("div");
+  state.tickets.forEach(t=>{
+    const p=state.people.find(x=>x.id===t.paidBy);
+    const r=document.createElement("div"); r.className="sum-row"; r.style.cursor="pointer";
+    r.setAttribute("role","button"); r.tabIndex=0;
+    const abrir=()=>{ view=t.id; filterCat="all"; render(); window.scrollTo(0,0); };
+    r.onclick=abrir;
+    r.onkeydown=e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); abrir(); } };
+    r.innerHTML=`<span class="who"><b>${t.shop} · ${t.place}</b>
+      <span>${t.date} · ${t.items.length} líneas · pagó ${p?p.name:"—"}</span></span>
+      <span class="bal">${eur(ticketTotal(t))}</span>`;
+    tl.appendChild(r);
+  });
+  s3.appendChild(tl); frag.appendChild(s3);
+  return frag;
+}
+
+function renderTape(){
+  const scope = (tapeGlobal || view==="resumen") ? state.tickets : [ticket(view)];
+  const {per,unassigned,total}=split(scope);
+  document.getElementById("tapeMode").textContent = (tapeGlobal||view==="resumen") ? "Reparto de los "+state.tickets.length+" gastos" : "Reparto de este gasto";
+  const btn=document.getElementById("tapeScope");
+  btn.textContent = tapeGlobal ? "Ver solo este" : "Ver todo";
+  btn.dataset.on = tapeGlobal?"1":"0";
+  btn.style.display = view==="resumen" ? "none" : "";
+  btn.onclick=()=>{ tapeGlobal=!tapeGlobal; renderTape(); };
+  document.getElementById("tapeFootLabel").textContent = (tapeGlobal||view==="resumen") ? "Total de los tickets" : "Total del ticket";
+  document.getElementById("tapeTotal").textContent = eur(total);
+  const el=document.getElementById("tape"); el.innerHTML="";
+  if(!state.people.length){ el.innerHTML='<p class="empty" style="color:#8B8A84">Añade a alguien para repartir.</p>'; return; }
+  state.people.forEach(p=>{
+    const r=document.createElement("div"); r.className="tape-row";
+    r.innerHTML=`<span class="nm">${p.name}</span><span class="lead"></span>
+      <span class="pct">${total?Math.round(per[p.id]/total*100):0}%</span>
+      <span class="amt">${eur(per[p.id])}</span>`;
+    const nm=r.querySelector(".nm"); nm.style.color=p.color; nm.style.filter="brightness(1.9) saturate(.8)";
+    el.appendChild(r);
+  });
+  if(unassigned){
+    const r=document.createElement("div"); r.className="tape-row left";
+    r.innerHTML=`<span class="nm">Sin asignar</span><span class="lead"></span><span class="pct"></span>
+      <span class="amt">${eur(unassigned)}</span>`;
+    el.appendChild(r);
+  }
+}
+
+function render(){
+  const y = window.scrollY;
+  const tabsEl = document.getElementById("tabs");
+  const x = tabsEl.scrollLeft;
+  renderTabs(); renderHeader();
+  tabsEl.scrollLeft = x;                       // no devolver las pestañas al principio
+  const app=document.getElementById("app");
+  app.replaceChildren(view==="resumen" ? resumenView() : ticketView());
+  renderTape();
+  if(window.scrollY !== y) window.scrollTo(0, y);   // seguir donde estabas en la lista
+}
+
+document.getElementById("saveNow").onclick=flush;
+
+const bk=document.getElementById("backup"), bkText=document.getElementById("bkText"),
+      bkNote=document.getElementById("bkNote");
+bk.ontoggle=()=>{ if(bk.open) bkText.value=JSON.stringify(state); };
+document.getElementById("bkCopy").onclick=async()=>{
+  bkText.select();
+  try{ await navigator.clipboard.writeText(bkText.value); bkNote.textContent="Copiado"; }
+  catch(e){ bkNote.textContent="Cópialo a mano: ya está seleccionado"; }
+};
+document.getElementById("bkRestore").onclick=()=>{
+  try{
+    const s=JSON.parse(bkText.value);
+    if(!s || !Array.isArray(s.tickets) || !Array.isArray(s.people)) throw new Error("formato");
+    state=s; state.assign=state.assign||{}; state.payments=state.payments||[];
+    if(!state.tickets.some(t=>t.id===view)) view = state.tickets[0] ? state.tickets[0].id : "resumen";
+    bkNote.textContent="Restaurado"; save(); render();
+  }catch(e){ bkNote.textContent="Ese texto no es una copia válida"; }
+};
+
+document.getElementById("reset").onclick=()=>{
+  if(!confirm("Se recuperan los tres tickets originales y se borra el reparto. ¿Seguimos?")) return;
+  state=fresh(); view="t2"; filterCat="all"; onlyUnassigned=false; editMode=false; save(); render();
+};
+
+/* ---------------- guardado ----------------
+   Fuera del chat guardamos en el propio iPhone (localStorage): es instantáneo y no
+   tiene límite de escrituras. Guardamos en dos claves, la buena y una de respaldo,
+   para que un cierre a medias nunca deje el archivo a medio escribir.            */
+const KEY_BK = KEY + "-bk";
+let hayAlmacen = true;
+
+function hora(){ const d=new Date(), z=n=>String(n).padStart(2,"0"); return z(d.getHours())+":"+z(d.getMinutes()); }
+function marcaGuardado(txt, malo){
+  const el=document.getElementById("saveNote"); if(!el) return;
+  el.textContent=txt; el.style.color = malo ? "var(--warn)" : "var(--leaf)";
+}
+function escribe(){
+  if(!state) return false;
+  const copia=JSON.stringify(state);
+  try{
+    const previo = localStorage.getItem(KEY);
+    if(previo) localStorage.setItem(KEY_BK, previo);   // el anterior queda como respaldo
+    localStorage.setItem(KEY, copia);
+    marcaGuardado("Guardado a las "+hora());
+    return true;
+  }catch(e){
+    hayAlmacen=false;
+    marcaGuardado("El iPhone no deja guardar. Usa la copia de seguridad de abajo.", true);
+    return false;
+  }
+}
+let temporizador=null;
+function save(){
+  if(temporizador) clearTimeout(temporizador);
+  temporizador=setTimeout(()=>{ temporizador=null; escribe(); }, 250);
+}
+function flush(){ if(temporizador){ clearTimeout(temporizador); temporizador=null; } escribe(); }
+window.addEventListener("pagehide", flush);
+window.addEventListener("beforeunload", flush);
+document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState==="hidden") flush(); });
+
+function adopta(s){
+  if(!s || !Array.isArray(s.tickets) || !Array.isArray(s.people)) return false;
+  state=s;
+  state.assign=state.assign||{};
+  state.payments=state.payments||[];
+  state.tickets.forEach(t=>{ t.items=t.items||[]; if(t.paidBy===undefined) t.paidBy=null; });
+  if(!state.tickets.some(t=>t.id===view)) view = state.tickets[0] ? state.tickets[0].id : "resumen";
+  return true;
+}
+function load(){
+  let aviso="Recuperado de la última vez";
+  for(const k of [KEY, KEY_BK]){
+    try{
+      const v=localStorage.getItem(k);
+      if(v && adopta(JSON.parse(v))){ marcaGuardado(aviso); return; }
+    }catch(e){ hayAlmacen=false; }
+    aviso="Recuperado de la copia de respaldo";
+  }
+  state=fresh();
+  marcaGuardado(hayAlmacen ? "Listo para empezar" : "El iPhone no deja guardar. Usa la copia de seguridad de abajo.", !hayAlmacen);
+}
+load(); render();
+</script>
+</body>
+</html>
